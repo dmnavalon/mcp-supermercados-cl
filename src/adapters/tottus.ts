@@ -11,10 +11,10 @@ import type {
 } from "../core/types.js";
 import { defaultHttpClient, type HttpFetcher } from "../http/client.js";
 import { NotImplementedError, type StoreAdapter } from "./base.js";
+import type { BrowserBridge } from "./session.js";
 
 /**
- * Adaptador Tottus (Falabella, Next.js SSR). Verificado 2026-07-07 desde IP
- * residencial (bloquea datacenter con 403):
+ * Adaptador Tottus (Falabella, Next.js SSR):
  *
  *   GET https://www.tottus.cl/tottus-cl/buscar?Ntt={query}
  *
@@ -22,6 +22,11 @@ import { NotImplementedError, type StoreAdapter } from "./base.js";
  * por página con displayName, brand, url, measurements y `prices[]`:
  *  - type "internetPrice": precio vigente, con `pum` (precio por unidad).
  *  - type "normalPrice" (crossed:true): precio de lista tachado.
+ *
+ * ANTIBOT: el fetch plano recibe 403 (Falabella), por fingerprint del cliente,
+ * no por IP. Igual que Líder, la vía que pasa es un navegador real:
+ * `session.fetchAuthedHtml` (browserHtml manual) o el puente Playwright
+ * (`bridge`) si está habilitado por entorno. Ver browserBridge.ts.
  */
 
 const BASE = "https://www.tottus.cl";
@@ -52,7 +57,10 @@ interface TottusProduct {
 
 export class TottusAdapter implements StoreAdapter {
   readonly id = "tottus" as const;
-  constructor(private readonly http: HttpFetcher = defaultHttpClient) {}
+  constructor(
+    private readonly http: HttpFetcher = defaultHttpClient,
+    private readonly bridge?: BrowserBridge
+  ) {}
 
   async searchProducts(query: string, opts: SearchOpts = {}): Promise<Product[]> {
     const limit = Math.min(Math.max(opts.limit ?? 10, 1), 48);
@@ -65,7 +73,10 @@ export class TottusAdapter implements StoreAdapter {
       .filter((p): p is Product => p !== null);
   }
 
-  /** Usa el puente de navegador de la sesión si está, si no HTTP directo. */
+  /**
+   * Sesión explícita (browserHtml) > puente Playwright (si habilitado) > HTTP
+   * directo (que recibirá el 403 antibot).
+   */
   private async fetchSearchHtml(
     query: string,
     page: number,
@@ -73,6 +84,7 @@ export class TottusAdapter implements StoreAdapter {
   ): Promise<string> {
     const path = `/tottus-cl/buscar?Ntt=${encodeURIComponent(query)}${page > 1 ? `&page=${page}&store=to_com` : ""}`;
     if (session?.fetchAuthedHtml) return session.fetchAuthedHtml(path);
+    if (this.bridge) return this.bridge.fetchAuthedHtml(path);
     return this.http.getText(`${BASE}${path}`);
   }
 

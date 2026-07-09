@@ -66,6 +66,61 @@ describe("LiderAdapter · mapProduct", () => {
     for (const p of products) ProductSchema.parse(p);
   });
 
+  it("usa el puente inyectado (Playwright) cuando no hay sesión", async () => {
+    const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+      a: { items: fixture.products },
+    })}</script>`;
+    let bridged = "";
+    const http: HttpFetcher = {
+      async getText(): Promise<string> {
+        throw new Error("no debería tocar la red: hay puente");
+      },
+      async getJson<T>(): Promise<T> {
+        throw new Error("no");
+      },
+      async postJson<T>(): Promise<T> {
+        throw new Error("no");
+      },
+    };
+    const bridge = {
+      fetchAuthedHtml: async (path: string) => {
+        bridged = path;
+        return html;
+      },
+    };
+    const products = await new LiderAdapter(http, bridge).searchProducts("arroz");
+    expect(bridged).toContain("/search?query=arroz");
+    expect(products.length).toBe(3);
+  });
+
+  it("la sesión explícita gana al puente inyectado", async () => {
+    const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+      a: { items: fixture.products },
+    })}</script>`;
+    let usedBridge = false;
+    const http: HttpFetcher = {
+      async getText(): Promise<string> {
+        throw new Error("no");
+      },
+      async getJson<T>(): Promise<T> {
+        throw new Error("no");
+      },
+      async postJson<T>(): Promise<T> {
+        throw new Error("no");
+      },
+    };
+    const bridge = {
+      fetchAuthedHtml: async () => {
+        usedBridge = true;
+        return html;
+      },
+    };
+    await new LiderAdapter(http, bridge).searchProducts("arroz", {
+      session: { store: "lider", fetchAuthedHtml: async () => html },
+    });
+    expect(usedBridge).toBe(false);
+  });
+
   it("usa el puente de navegador de la sesión si está presente", async () => {
     const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
       a: { items: fixture.products },

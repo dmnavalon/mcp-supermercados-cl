@@ -1,9 +1,15 @@
 import js from "@eslint/js";
+import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
     ignores: ["dist/**", "node_modules/**", "coverage/**"],
+  },
+  {
+    // Scripts helper de Node (perfil del puente, etc.): globals de Node.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: { globals: globals.node },
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

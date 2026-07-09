@@ -4,6 +4,32 @@ Todas las versiones notables de `mcp-supermercados-cl`. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [SemVer](https://semver.org/lang/es/).
 
+## [1.4.0] - 2026-07-09
+
+### Added
+
+- **Puente de navegador automático para Tottus y Líder.** El `PlaywrightBridge`
+  (antes helper suelto, nunca instanciado) ahora se cablea al servidor y se
+  inyecta en `LiderAdapter`/`TottusAdapter`. Con la bandera de entorno
+  `SUPERMERCADOS_BROWSER_BRIDGE` (`chrome`|`chromium`|`msedge`|`1`), esas cadenas
+  se cotizan **automáticamente en las 5 tools** (search, compare, cheapest_basket,
+  build_list, get_offers), sin copiar/pegar HTML. Config en `src/core/config.ts`
+  (`SUPERMERCADOS_CHROME_PROFILE`, `SUPERMERCADOS_BROWSER_HEADLESS`), puente por
+  cadena en `src/adapters/browserBridge.ts`. Playwright sigue siendo dependencia
+  OPCIONAL (import dinámico): sin la bandera o sin Playwright, se mantiene el
+  flujo manual `browserSnippet`/`browserHtml`.
+
+  Verificado en vivo (2026-07-09): **Tottus queda automático** por el puente.
+  **Líder NO**: PerimeterX detecta el Chrome automatizado y sigue mostrando el
+  desafío en cada sesión (su página de reto trae su propio `__NEXT_DATA__`), así
+  que Líder se queda en el modo manual `browserHtml`.
+
+### Fixed
+
+- Comentarios y docs obsoletos que afirmaban que Líder/Tottus funcionaban "desde
+  IP residencial". El bloqueo es por fingerprint del cliente (TLS/JS), no por IP:
+  el fetch plano falla también en local. Ver `LIDER-issue.md`.
+
 ## [1.2.0] - 2026-07-07
 
 Versión enfocada en **experiencia del usuario**.

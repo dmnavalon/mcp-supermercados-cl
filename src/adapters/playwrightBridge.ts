@@ -48,6 +48,22 @@ interface PlaywrightPage {
   goto: (url: string, opts?: Record<string, unknown>) => Promise<unknown>;
   evaluate: <T>(fn: string) => Promise<T>;
   content: () => Promise<string>;
+  waitForSelector: (
+    selector: string,
+    opts?: Record<string, unknown>
+  ) => Promise<unknown>;
+}
+
+/** Opciones de espera para páginas con antibot (el contenido llega tras el JS). */
+export interface FetchAuthedHtmlOptions {
+  /**
+   * Selector que debe existir antes de leer el HTML. Para SSR con antibot
+   * (Líder/PerimeterX), esperar `#__NEXT_DATA__` deja que el desafío JS se
+   * resuelva y el contenido real reemplace la página "Robot or human".
+   */
+  waitForSelector?: string;
+  /** Timeout de la espera del selector, en ms (default 20000). */
+  timeoutMs?: number;
 }
 
 async function loadPlaywright(): Promise<PlaywrightLike> {
@@ -85,6 +101,11 @@ export class PlaywrightBridge implements BrowserBridge {
     this.context = await pw.chromium.launchPersistentContext(this.opts.userDataDir, {
       headless: this.opts.headless ?? false,
       ...(this.opts.channel ? { channel: this.opts.channel } : {}),
+      // Reduce las señales de automatización que antibots como PerimeterX
+      // (Líder) usan para bloquear: sin la barra "Chrome controlado por
+      // software de pruebas" ni navigator.webdriver por el flag de automation.
+      args: ["--disable-blink-features=AutomationControlled"],
+      ignoreDefaultArgs: ["--enable-automation"],
     });
     return this.context;
   }
@@ -105,11 +126,25 @@ export class PlaywrightBridge implements BrowserBridge {
   }
 
   /** HTML autenticado de una ruta (implementa BrowserBridge). */
-  async fetchAuthedHtml(path: string): Promise<string> {
+  async fetchAuthedHtml(
+    path: string,
+    opts: FetchAuthedHtmlOptions = {}
+  ): Promise<string> {
     const ctx = await this.ensureContext();
     const page = await ctx.newPage();
     const url = path.startsWith("http") ? path : this.baseUrl() + path;
     await page.goto(url, { waitUntil: "domcontentloaded" });
+    // Antibot: el desafío JS (PerimeterX) tarda en resolverse y recién ahí
+    // aparece el contenido real. Esperamos el selector; si no llega a tiempo,
+    // devolvemos lo que haya (el adaptador ya distingue bloqueo de vacío).
+    if (opts.waitForSelector) {
+      await page
+        .waitForSelector(opts.waitForSelector, {
+          state: "attached", // <script> nunca es "visible"; basta que exista
+          timeout: opts.timeoutMs ?? 20000,
+        })
+        .catch(() => undefined);
+    }
     return page.content();
   }
 

@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { compareStores } from "../core/compare.js";
 import { chooseCheapestBasket } from "../core/cheapestBasket.js";
+import { bridgeConfigFromEnv } from "../core/config.js";
 import { toolError } from "../core/errors.js";
 import { priceScopeInfo } from "../core/format.js";
 import type { StoreId } from "../core/types.js";
@@ -16,7 +17,16 @@ import type { StoreId } from "../core/types.js";
  * hay que traer sus resultados por el puente de navegador (browserHtml de
  * search_products) y el modelo las integra al plan.
  */
-const DEFAULT_STORES: StoreId[] = ["jumbo", "santaisabel", "unimarc"];
+const SERVER_STORES: StoreId[] = ["jumbo", "santaisabel", "unimarc"];
+
+/**
+ * Cadenas por defecto: las 3 que responden desde el servidor, + Tottus cuando
+ * el puente de navegador está habilitado (Tottus pasa el antibot vía Playwright;
+ * Líder no, así que no se agrega solo — se pide explícito y va por browserHtml).
+ */
+function defaultStores(): StoreId[] {
+  return bridgeConfigFromEnv() ? [...SERVER_STORES, "tottus"] : SERVER_STORES;
+}
 
 export function registerCheapestBasket(server: McpServer): void {
   server.registerTool(
@@ -57,7 +67,8 @@ export function registerCheapestBasket(server: McpServer): void {
     },
     async ({ items, stores, branchId }) => {
       try {
-        const chosen: StoreId[] = stores && stores.length > 0 ? stores : DEFAULT_STORES;
+        const chosen: StoreId[] =
+          stores && stores.length > 0 ? stores : defaultStores();
         const cmp = await compareStores(items, chosen, branchId);
         const basket = chooseCheapestBasket(cmp);
         return {

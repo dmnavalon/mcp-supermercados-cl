@@ -15,11 +15,10 @@ import type {
 } from "../core/types.js";
 import { defaultHttpClient, type HttpFetcher } from "../http/client.js";
 import { NotImplementedError, type StoreAdapter } from "./base.js";
+import type { BrowserBridge } from "./session.js";
 
 /**
- * Adaptador Lider (Walmart Chile, plataforma Glass). Verificado 2026-07-07
- * desde IP residencial: pese a PerimeterX, la búsqueda SSR entrega los datos
- * sin necesitar el GraphQL ni Playwright:
+ * Adaptador Lider (Walmart Chile, plataforma Glass):
  *
  *   GET https://super.lider.cl/search?query={query}
  *
@@ -28,9 +27,15 @@ import { NotImplementedError, type StoreAdapter } from "./base.js";
  *  - unitPrice: precio por unidad ("$1.190 x kg").
  *  - memberPriceString: precio socio cuando aplica.
  *
- * Nota: desde datacenter PerimeterX bloquea; en la máquina del usuario (IP
- * residencial, como corre el MCP) responde. Si un día bloquea, el fallback
- * es un puente de navegador (session.fetchAuthedHtml).
+ * ANTIBOT: PerimeterX + F5 BIG-IP bloquean el fetch plano (307 → /blocked),
+ * también desde IP residencial: el filtro es por fingerprint del cliente
+ * (TLS/JA3 + desafío JS), no por IP. Ver LIDER-issue.md. La única vía que pasa
+ * es un navegador real. El adaptador la usa en dos formas, en este orden:
+ *  1. `session.fetchAuthedHtml` — HTML que el usuario trajo de su navegador
+ *     (flujo manual browserHtml), o
+ *  2. `bridge` — puente Playwright con el perfil de Chrome del usuario, si está
+ *     habilitado por entorno (SUPERMERCADOS_BROWSER_BRIDGE). Ver browserBridge.ts.
+ * Si ninguna está, cae al fetch directo (que devolverá el bloqueo accionable).
  */
 
 const BASE = "https://super.lider.cl";
@@ -88,7 +93,10 @@ interface LiderProduct {
 
 export class LiderAdapter implements StoreAdapter {
   readonly id = "lider" as const;
-  constructor(private readonly http: HttpFetcher = defaultHttpClient) {}
+  constructor(
+    private readonly http: HttpFetcher = defaultHttpClient,
+    private readonly bridge?: BrowserBridge
+  ) {}
 
   async searchProducts(query: string, opts: SearchOpts = {}): Promise<Product[]> {
     const limit = Math.min(Math.max(opts.limit ?? 10, 1), 46);
@@ -106,7 +114,10 @@ export class LiderAdapter implements StoreAdapter {
       .filter((p): p is Product => p !== null);
   }
 
-  /** Usa el puente de navegador de la sesión si está, si no HTTP directo. */
+  /**
+   * Sesión explícita (browserHtml) > puente Playwright (si habilitado) > HTTP
+   * directo (que caerá en el antibot y lanzará un bloqueo accionable).
+   */
   private async fetchSearchHtml(
     query: string,
     page: number,
@@ -114,6 +125,7 @@ export class LiderAdapter implements StoreAdapter {
   ): Promise<string> {
     const path = `/search?query=${encodeURIComponent(query)}${page > 1 ? `&page=${page}` : ""}`;
     if (session?.fetchAuthedHtml) return session.fetchAuthedHtml(path);
+    if (this.bridge) return this.bridge.fetchAuthedHtml(path);
     return this.http.getText(`${BASE}${path}`);
   }
 

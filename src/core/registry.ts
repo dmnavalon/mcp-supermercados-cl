@@ -6,6 +6,7 @@ import {
 import { LiderAdapter } from "../adapters/lider.js";
 import { TottusAdapter } from "../adapters/tottus.js";
 import { UnimarcAdapter } from "../adapters/unimarc.js";
+import { browserBridgeFor } from "../adapters/browserBridge.js";
 import type { StoreAdapter } from "../adapters/base.js";
 import type { StoreId } from "./types.js";
 
@@ -26,8 +27,11 @@ function register(adapter: StoreAdapter): void {
 register(new CencosudAdapter(JUMBO_CONFIG));
 register(new CencosudAdapter(SANTA_ISABEL_CONFIG));
 register(new UnimarcAdapter());
-register(new TottusAdapter());
-register(new LiderAdapter());
+// Tottus/Líder: fetch plano cae en el antibot. Si SUPERMERCADOS_BROWSER_BRIDGE
+// está habilitado, se inyecta el puente Playwright (navegador real del usuario)
+// y las 5 tools los cotizan automáticamente; si no, undefined = flujo manual.
+register(new TottusAdapter(undefined, browserBridgeFor("tottus")));
+register(new LiderAdapter(undefined, browserBridgeFor("lider")));
 
 export function getAdapter(store: StoreId): StoreAdapter {
   const adapter = adapters.get(store);
